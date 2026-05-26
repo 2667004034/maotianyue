@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="x5-orientation" content="portrait">
+<meta name="x5-fullscreen" content="true">
+<meta name="x5-page-mode" content="app">
+<title>毛天月跑酷</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 100%; height: 100%;
+  background: #1a1a2e;
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-overflow-scrolling: touch;
+}
+body {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: fixed;
+  top: 0; left: 0;
+}
+#game {
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 0 30px rgba(0,0,0,.5);
+  max-width: 100vw;
+  max-height: 100vh;
+}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<script src="https://cdn.jsdelivr.net/npm/phaser@4.1.0/dist/phaser.min.js"></script>
+<script>
+"use strict";
+
+const GND = 340, SPEED0 = 250, SPEED_MAX = 550, JUMP_V = -430;
+const STOMP_ACCEL = 40, STOMP_MAX = 900, MAX_LIVES = 3, INVINCIBLE_MS = 1500;
+
+// ============ 纹理生成 ============
+function generateTextures(scene) {
+  const g = scene.make.graphics({ add: false });
+  catRun(g); g.generateTexture("cat-run", 60, 60); g.clear();
+  catHappy(g); g.generateTexture("cat-happy", 60, 60); g.clear();
+  g.fillStyle(0x8b4513); g.fillRect(2, 8, 36, 30);
+  g.lineStyle(1, 0x6b3410); g.lineBetween(2, 18, 38, 18); g.lineBetween(2, 28, 38, 28);
+  g.fillStyle(0xcccccc); g.fillCircle(8, 14, 2); g.fillCircle(32, 14, 2); g.fillCircle(8, 34, 2); g.fillCircle(32, 34, 2);
+  g.generateTexture("obstacle-ground", 40, 40); g.clear();
+  g.fillStyle(0xdaa520); g.fillCircle(12, 12, 11);
+  g.fillStyle(0xffd700); g.fillCircle(12, 12, 8);
+  g.fillStyle(0xcc9900); g.fillRect(10, 6, 5, 12); g.fillRect(7, 8, 11, 3); g.fillRect(7, 12, 11, 3);
+  g.generateTexture("coin", 24, 24); g.clear();
+  g.fillStyle(0x4caf50); g.fillRect(0, 0, 64, 10);
+  g.fillStyle(0x8d6e63); g.fillRect(0, 10, 64, 54);
+  g.fillStyle(0x795548);
+  g.fillRect(8, 20, 3, 3); g.fillRect(30, 35, 3, 3); g.fillRect(50, 22, 2, 2); g.fillRect(18, 45, 4, 3); g.fillRect(42, 28, 3, 4);
+  g.generateTexture("ground", 64, 64); g.clear();
+  const colors = [0x1a1a4e, 0x2d2d6b, 0x4a4a8a, 0x7b9ec7, 0xa8c8e8], bh = 80;
+  for (let i = 0; i < 5; i++) { g.fillStyle(colors[i]); g.fillRect(0, i * bh, 800, bh + 1); }
+  g.fillStyle(0xffffff, 0.6);
+  g.fillCircle(100, 60, 20); g.fillCircle(120, 55, 16); g.fillCircle(85, 62, 14); g.fillCircle(110, 66, 12);
+  g.fillCircle(380, 85, 16); g.fillCircle(400, 80, 14); g.fillCircle(365, 86, 12);
+  g.fillCircle(620, 55, 24); g.fillCircle(650, 48, 20); g.fillCircle(600, 58, 16);
+  g.fillStyle(0x3a5a40, 0.5); g.fillTriangle(0, 340, 150, 200, 300, 340);
+  g.fillStyle(0x3a5a40, 0.4); g.fillTriangle(200, 340, 450, 180, 650, 340);
+  g.fillStyle(0x3a5a40, 0.35); g.fillTriangle(500, 340, 700, 220, 800, 340);
+  g.generateTexture("background", 800, 400);
+  g.destroy();
+}
+
+function catRun(g) {
+  g.fillStyle(0xfca311); g.fillEllipse(30, 38, 36, 28);
+  g.fillStyle(0xffb830); g.fillCircle(30, 18, 16);
+  g.fillStyle(0xfca311); g.fillTriangle(18, 12, 10, 2, 24, 8);
+  g.fillStyle(0xffccaa); g.fillTriangle(19, 10, 13, 4, 22, 8);
+  g.fillStyle(0xfca311); g.fillTriangle(36, 8, 42, 12, 50, 2);
+  g.fillStyle(0xffccaa); g.fillTriangle(38, 8, 41, 10, 47, 4);
+  g.fillStyle(0x333333); g.fillCircle(24, 16, 3); g.fillCircle(36, 16, 3);
+  g.fillStyle(0xffffff); g.fillCircle(25, 15, 1.2); g.fillCircle(37, 15, 1.2);
+  g.fillStyle(0xff8888); g.fillTriangle(29, 20, 31, 20, 30, 22);
+  g.lineStyle(1, 0x885544); g.lineBetween(30, 22, 28, 25); g.lineBetween(30, 22, 32, 25);
+  g.lineStyle(1, 0x553322); g.lineBetween(22, 20, 8, 17); g.lineBetween(22, 22, 8, 23);
+  g.lineBetween(38, 20, 52, 17); g.lineBetween(38, 22, 52, 23);
+  g.lineStyle(4, 0xfca311); g.beginPath(); g.moveTo(48, 36); g.lineTo(56, 28); g.lineTo(58, 20); g.strokePath();
+  g.fillStyle(0xe69500); g.fillRect(20, 46, 7, 10); g.fillRect(36, 46, 7, 10);
+}
+
+function catHappy(g) {
+  g.fillStyle(0xfca311); g.fillEllipse(30, 38, 36, 28);
+  g.fillStyle(0xffb830); g.fillCircle(30, 18, 16);
+  g.fillStyle(0xfca311); g.fillTriangle(18, 12, 10, 2, 24, 8);
+  g.fillStyle(0xffccaa); g.fillTriangle(19, 10, 13, 4, 22, 8);
+  g.fillStyle(0xfca311); g.fillTriangle(36, 8, 42, 12, 50, 2);
+  g.fillStyle(0xffccaa); g.fillTriangle(38, 8, 41, 10, 47, 4);
+  g.lineStyle(2, 0x333333);
+  g.beginPath(); g.arc(24, 17, 5, Math.PI + 0.5, -0.5, false); g.strokePath();
+  g.beginPath(); g.arc(36, 17, 5, Math.PI + 0.5, -0.5, false); g.strokePath();
+  g.fillStyle(0xff8888); g.fillTriangle(29, 20, 31, 20, 30, 22);
+  g.fillStyle(0xff6666); g.fillEllipse(30, 26, 8, 5);
+  g.fillStyle(0xffaaaa, 0.4); g.fillCircle(20, 22, 4); g.fillCircle(40, 22, 4);
+  g.lineStyle(1, 0x553322); g.lineBetween(22, 20, 8, 16); g.lineBetween(22, 22, 8, 24);
+  g.lineBetween(38, 20, 52, 16); g.lineBetween(38, 22, 52, 24);
+  g.lineStyle(4, 0xfca311); g.beginPath(); g.moveTo(48, 36); g.lineTo(56, 28); g.lineTo(58, 20); g.strokePath();
+  g.fillStyle(0xe69500); g.fillRect(20, 46, 7, 10); g.fillRect(36, 46, 7, 10);
+}
+
+// ============ 场景 ============
+class BootScene extends Phaser.Scene {
+  constructor() { super("Boot"); }
+  create() {
+    this.add.text(400, 200, "加载中...", { fontSize: "22px", fontFamily: "Arial", color: "#fff" }).setOrigin(0.5);
+    generateTextures(this);
+    this.time.delayedCall(200, () => this.scene.start("Menu"));
+  }
+}
+
+class MenuScene extends Phaser.Scene {
+  constructor() { super("Menu"); }
+  create() {
+    const W = 800, H = 400;
+    this.add.image(0, 0, "background").setOrigin(0, 0).setDisplaySize(W, H);
+    this.add.text(W / 2, 50, "毛天月跑酷", { fontSize: "38px", fontFamily: "Arial", color: "#ffd700", stroke: "#000", strokeThickness: 5 }).setOrigin(0.5);
+    this.add.image(W / 2, 150, "cat-happy").setScale(2.5);
+    this.add.text(W / 2, 200, "🐱 毛天月", { fontSize: "18px", fontFamily: "Arial", color: "#ffcc80", stroke: "#000", strokeThickness: 2 }).setOrigin(0.5);
+
+    const bg = this.add.rectangle(W / 2, 268, 500, 80, 0x000000, 0.4);
+    bg.setStrokeStyle(2, 0xffd700, 0.5);
+
+    const rules = [
+      "📱 点击屏幕 / 空格键跳跃",
+      "💛 收集金币获得加分",
+      "❤️ 3条生命，撞到障碍物扣1条命",
+      "💨 速度越来越快，挑战极限！",
+    ];
+    rules.forEach((r, i) => {
+      this.add.text(W / 2, 238 + i * 22, r, { fontSize: "14px", fontFamily: "Arial", color: "#fff", stroke: "#000", strokeThickness: 2 }).setOrigin(0.5);
+    });
+
+    const best = localStorage.getItem("mt_best") || "0";
+    this.add.text(W / 2, 330, "🏆 最高纪录: " + best, { fontSize: "18px", fontFamily: "Arial", color: "#ffd700", stroke: "#000", strokeThickness: 3 }).setOrigin(0.5);
+
+    const btn = this.add.text(W / 2, 380, "▶ 开始游戏", { fontSize: "26px", fontFamily: "Arial", color: "#fff", backgroundColor: "#ff6600", padding: { x: 30, y: 10 }, stroke: "#000", strokeThickness: 2 }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+
+    this.tweens.add({ targets: btn, scaleX: 1.05, scaleY: 1.05, duration: 600, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    btn.on("pointerover", () => { btn.setBackgroundColor("#ff8833"); btn.setScale(1.1); });
+    btn.on("pointerout", () => { btn.setBackgroundColor("#ff6600"); btn.setScale(1); });
+    btn.on("pointerdown", () => this.scene.start("Game"));
+    this.input.keyboard.once("keydown-SPACE", () => this.scene.start("Game"));
+    this.input.once("pointerdown", () => this.scene.start("Game"));
+  }
+}
+
+class GameScene extends Phaser.Scene {
+  constructor() { super("Game"); }
+
+  create() {
+    const W = 800, H = 400;
+    this.speed = SPEED0; this.score = 0; this.dead = false; this.paused = false;
+    this.lives = MAX_LIVES; this.invincible = false; this.stomping = false; this.easterDone = false;
+    this.obsTimer = 0; this.coinTimer = 0;
+    this.nextObs = Phaser.Math.Between(1200, 2000);
+
+    this.add.image(0, 0, "background").setOrigin(0, 0).setDisplaySize(W, H);
+
+    this.grounds = [];
+    for (let i = 0; i < 15; i++) this.grounds.push(this.add.image(i * 64, GND + 32, "ground"));
+
+    const gb = this.add.rectangle(W / 2, GND + 50, W, 100);
+    this.physics.add.existing(gb, true); gb.setVisible(false);
+
+    this.cat = this.physics.add.sprite(120, GND - 40, "cat-run");
+    this.cat.setCollideWorldBounds(true);
+    this.cat.body.setSize(36, 48); this.cat.body.setOffset(12, 6); this.cat.setDepth(10);
+
+    this.physics.add.collider(this.cat, gb, () => {
+      if (this.stomping) {
+        this.stomping = false;
+        this.cat.setScale(1, 0.7);
+        this.tweens.add({ targets: this.cat, scaleY: 1, duration: 150, ease: "Bounce.easeOut" });
+      }
+    });
+
+    this.obstacles = this.physics.add.group();
+    this.coins = this.physics.add.group();
+    this.physics.add.overlap(this.cat, this.obstacles, this.onHurt, null, this);
+    this.physics.add.overlap(this.cat, this.coins, this.onCoin, null, this);
+
+    // 键盘
+    this.keys = this.input.keyboard.createCursorKeys();
+
+    // 触屏状态追踪
+    this.touchDown = false;
+    this.touchWasDown = false;
+    this.keyWasDown = false;
+
+    this.input.on("pointerdown", () => { this.touchDown = true; });
+    this.input.on("pointerup", () => { this.touchDown = false; });
+
+    this.ui_score = this.add.text(16, 16, "分数: 0", { fontSize: "22px", fontFamily: "Arial", color: "#fff", stroke: "#000", strokeThickness: 3 }).setDepth(20);
+    this.add.text(16, 42, "毛天月 🐱", { fontSize: "14px", fontFamily: "Arial", color: "#ffcc80", stroke: "#000", strokeThickness: 2 }).setDepth(20);
+
+    this.livesIcons = [];
+    for (let i = 0; i < MAX_LIVES; i++) {
+      this.livesIcons.push(this.add.text(W - 40 - i * 32, 16, "❤️", { fontSize: "24px" }).setDepth(20));
+    }
+  }
+
+  update(time, delta) {
+    if (this.dead || this.paused) return;
+    const dt = delta / 1000;
+
+    this.speed = Math.min(this.speed + dt * 8, SPEED_MAX);
+    for (const t of this.grounds) { t.x -= this.speed * dt; if (t.x < -32) t.x += this.grounds.length * 64; }
+
+    this.score += this.speed * dt * 0.01;
+    const ds = Math.floor(this.score);
+    this.ui_score.setText("分数: " + ds);
+
+    if (ds >= 520 && !this.easterDone) { this.easterDone = true; this.showEaster(); return; }
+    if (this.invincible) this.cat.setAlpha(Math.sin(time * 0.02) > 0 ? 1 : 0.3);
+    if (this.stomping && !this.cat.body.touching.down) this.cat.body.velocity.y = Math.min(this.cat.body.velocity.y + STOMP_ACCEL, STOMP_MAX);
+
+    const onGround = this.cat.body.touching.down;
+
+    // 边缘检测：键盘或触摸，只响应按下瞬间
+    const keyDown = this.keys.space.isDown || this.keys.up.isDown;
+    const anyDown = keyDown || this.touchDown;
+    const anyWasDown = this.keyWasDown || this.touchWasDown;
+    const justPressed = anyDown && !anyWasDown;
+
+    this.keyWasDown = keyDown;
+    this.touchWasDown = this.touchDown;
+
+    if (justPressed) {
+      if (onGround) {
+        this.stomping = false;
+        this.cat.body.velocity.y = JUMP_V;
+      } else {
+        this.stomping = true;
+      }
+    }
+
+    this.obsTimer += delta;
+    if (this.obsTimer >= this.nextObs) {
+      const o = this.obstacles.create(840, GND - 20, "obstacle-ground");
+      o.body.setSize(34, 36); o.body.setOffset(3, 2);
+      o.setImmovable(true); o.body.velocity.x = -this.speed; o.body.allowGravity = false;
+      this.obsTimer = 0;
+      const mn = Math.max(600, 1200 - this.speed * 2), mx = Math.max(1000, 2000 - this.speed * 2);
+      this.nextObs = Phaser.Math.Between(mn, mx);
+    }
+
+    this.coinTimer += delta;
+    if (this.coinTimer >= 1500) {
+      const c = this.coins.create(830, GND + Phaser.Math.Between(-80, -30), "coin");
+      c.setImmovable(true); c.body.velocity.x = -this.speed * 0.9; c.body.allowGravity = false; c.setDepth(5);
+      this.tweens.add({ targets: c, scaleX: 0.8, scaleY: 0.8, duration: 300, yoyo: true, repeat: -1 });
+      this.coinTimer = 0;
+    }
+
+    this.obstacles.getChildren().forEach(o => { if (o.x < -60) o.destroy(); });
+    this.coins.getChildren().forEach(c => { if (c.x < -30) c.destroy(); });
+  }
+
+  onCoin(cat, coin) {
+    coin.destroy(); this.score += 50;
+    cat.setTexture("cat-happy");
+    this.time.delayedCall(400, () => { if (!this.dead) cat.setTexture("cat-run"); });
+    const t = this.add.text(coin.x, coin.y - 20, "+50", { fontSize: "18px", fontFamily: "Arial", color: "#ffd700", stroke: "#000", strokeThickness: 2 }).setDepth(25);
+    this.tweens.add({ targets: t, y: t.y - 40, alpha: 0, duration: 600, onComplete: () => t.destroy() });
+  }
+
+  onHurt(cat, obs) {
+    if (this.dead || this.invincible) return;
+    this.lives--; this.livesIcons[this.lives].setText("🖤"); obs.destroy();
+    if (this.lives <= 0) { this.gameOver(cat); return; }
+    this.invincible = true; cat.setTint(0xff6666); cat.body.velocity.y = -200;
+    this.time.delayedCall(INVINCIBLE_MS, () => { this.invincible = false; cat.clearTint(); cat.setAlpha(1); });
+  }
+
+  showEaster() {
+    this.paused = true; this.physics.pause();
+    const W = 800, H = 400;
+    const overlay = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.7).setDepth(50);
+    const face = this.add.image(W / 2, H / 2 - 55, "cat-happy").setDepth(51).setScale(4);
+
+    const hearts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const h = this.add.text(W / 2 + Math.cos(a) * 120, H / 2 - 55 + Math.sin(a) * 120, "❤️", { fontSize: "28px" }).setDepth(51).setOrigin(0.5).setAlpha(0);
+      this.tweens.add({ targets: h, alpha: { from: 0, to: 1 }, scaleX: { from: 0.5, to: 1.2 }, scaleY: { from: 0.5, to: 1.2 }, duration: 600, delay: a * 300, yoyo: true, repeat: -1 });
+      hearts.push(h);
+    }
+
+    const msg = this.add.text(W / 2, H / 2 + 50, "💖 毛天月真漂亮！ 💖", { fontSize: "28px", fontFamily: "Arial", color: "#ff69b4", stroke: "#000", strokeThickness: 4 }).setOrigin(0.5).setDepth(51);
+    this.tweens.add({ targets: msg, scaleX: { from: 1, to: 1.1 }, scaleY: { from: 1, to: 1.1 }, duration: 500, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+
+    const cb = this.add.text(W / 2 - 100, H / 2 + 105, "▶ 继续游戏", { fontSize: "20px", fontFamily: "Arial", color: "#fff", backgroundColor: "#228b22", padding: { x: 16, y: 8 } }).setOrigin(0.5).setDepth(51).setInteractive({ useHandCursor: true });
+    const rb = this.add.text(W / 2 + 100, H / 2 + 105, "🔄 重新开始", { fontSize: "20px", fontFamily: "Arial", color: "#fff", backgroundColor: "#8b0000", padding: { x: 16, y: 8 } }).setOrigin(0.5).setDepth(51).setInteractive({ useHandCursor: true });
+
+    const cleanup = () => {
+      this.paused = false; this.physics.resume();
+      overlay.destroy(); face.destroy(); msg.destroy(); cb.destroy(); rb.destroy();
+      hearts.forEach(h => h.destroy());
+    };
+
+    cb.on("pointerover", () => cb.setColor("#ffd700"));
+    cb.on("pointerout", () => cb.setColor("#fff"));
+    cb.on("pointerdown", cleanup);
+
+    rb.on("pointerover", () => rb.setColor("#ffd700"));
+    rb.on("pointerout", () => rb.setColor("#fff"));
+    rb.on("pointerdown", () => this.scene.restart());
+  }
+
+  gameOver(cat) {
+    this.dead = true; this.physics.pause();
+    cat.setTint(0xff0000); cat.body.velocity.y = -300;
+    this.obstacles.getChildren().forEach(o => o.body.velocity.x = 0);
+    this.coins.getChildren().forEach(c => c.body.velocity.x = 0);
+
+    const W = 800, H = 400;
+    this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.6).setDepth(30);
+    this.add.text(W / 2, H / 2 - 40, "游戏结束！", { fontSize: "40px", fontFamily: "Arial", color: "#ff4444", stroke: "#000", strokeThickness: 4 }).setOrigin(0.5).setDepth(31);
+
+    const fs = Math.floor(this.score);
+    const best = Math.max(fs, parseInt(localStorage.getItem("mt_best") || "0"));
+    localStorage.setItem("mt_best", best);
+    this.add.text(W / 2, H / 2 + 15, "最终得分: " + fs + "\n最高纪录: " + best, { fontSize: "22px", fontFamily: "Arial", color: "#fff", stroke: "#000", strokeThickness: 3, align: "center" }).setOrigin(0.5).setDepth(31);
+
+    const btn = this.add.text(W / 2, H / 2 + 85, "再来一次", { fontSize: "24px", fontFamily: "Arial", color: "#ffd700", backgroundColor: "#333366", padding: { x: 20, y: 10 } }).setOrigin(0.5).setDepth(31).setInteractive({ useHandCursor: true });
+    btn.on("pointerover", () => btn.setColor("#fff"));
+    btn.on("pointerout", () => btn.setColor("#ffd700"));
+    btn.on("pointerdown", () => this.scene.restart());
+  }
+}
+
+// ============ 启动游戏 ============
+new Phaser.Game({
+  type: Phaser.AUTO,
+  width: 800, height: 420,
+  parent: "game",
+  backgroundColor: "#1a1a2e",
+  physics: { default: "arcade", arcade: { gravity: { y: 900 }, debug: false } },
+  scene: [BootScene, MenuScene, GameScene],
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  input: { keyboard: true, touch: true },
+});
+</script>
+</body>
+</html>
